@@ -192,7 +192,10 @@ jobs:
               lake env lean -o ".lake/build/lib/lean/$f.olean" "$f.lean"
             done
             echo "== leanchecker --fresh =="
-            time lake env leanchecker -v --fresh XuZhouDefs Substrate Target PrintAxioms
+            for m in XuZhouDefs Substrate Target PrintAxioms; do
+              echo "== leanchecker --fresh: $m =="
+              time lake env leanchecker -v --fresh "$m" || exit 1
+            done
           } 2>&1 | tee "$GITHUB_WORKSPACE/xz-build.log"
 
       - name: Fallback — retry compile with explicit LEAN_PATH (only if the compile step failed)
@@ -208,7 +211,10 @@ jobs:
               echo "== compiling $f.lean =="
               lake env lean -o ".lake/build/lib/lean/$f.olean" "$f.lean"
             done
-            time lake env leanchecker -v --fresh XuZhouDefs Substrate Target PrintAxioms
+            for m in XuZhouDefs Substrate Target PrintAxioms; do
+              echo "== leanchecker --fresh: $m =="
+              time lake env leanchecker -v --fresh "$m" || exit 1
+            done
           } 2>&1 | tee "$GITHUB_WORKSPACE/xz-build-fallback.log"
 
       - name: Sorry inventory (exactly ONE sanctioned sorry expected — statementS_stepCount_proof)
