@@ -215,9 +215,9 @@ jobs:
         if: always()
         run: |
           echo "== sorry warnings across both compile logs (expected: exactly 1, for statementS_stepCount_proof) ==" | tee "$GITHUB_WORKSPACE/sorry-inventory.txt"
-          grep -h "declaration uses 'sorry'" "$GITHUB_WORKSPACE"/xz-build*.log >> "$GITHUB_WORKSPACE/sorry-inventory.txt" || true
+          grep -h "declaration uses \`sorry\`" "$GITHUB_WORKSPACE"/xz-build*.log >> "$GITHUB_WORKSPACE/sorry-inventory.txt" || true
           echo "== count ==" | tee -a "$GITHUB_WORKSPACE/sorry-inventory.txt"
-          grep -h -c "declaration uses 'sorry'" "$GITHUB_WORKSPACE"/xz-build*.log | paste -sd+ | bc | tee -a "$GITHUB_WORKSPACE/sorry-inventory.txt" || true
+          grep -h -c "declaration uses \`sorry\`" "$GITHUB_WORKSPACE"/xz-build*.log | paste -sd+ | bc | tee -a "$GITHUB_WORKSPACE/sorry-inventory.txt" || true
           cat "$GITHUB_WORKSPACE/sorry-inventory.txt"
 
       - name: Upload build logs, sorry inventory, and axiom output
