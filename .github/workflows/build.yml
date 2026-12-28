@@ -184,6 +184,7 @@ jobs:
         working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
         run: |
           set -o pipefail
+          mkdir -p .lake/build/lib/lean
           {
             for f in XuZhouDefs Substrate Target PrintAxioms; do
               echo "== compiling $f.lean =="
