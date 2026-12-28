@@ -110,6 +110,57 @@ jobs:
             echo "WARNING: Bounds.olean missing after cache get — the dependency build will compile Mathlib modules from source; treat any 'unknown constant' error in Mathlib sources as a workspace/cache failure, not a source error."
           fi
 
+      # Run 2 (52301504926) guard: the dependency build failed inside
+      # pinned CSLib — `Cslib/Computability/Machines/Turing/MultiTape/
+      # Nondeterministic.lean:170:43` and `:171:62`, "`grind` failed" —
+      # on the two `by lia` terms in `exists_running`. The host lakefile
+      # carries a compatibility patch for exactly those terms
+      # (patches/cslib-lean4341.patch replaces both `by lia` with
+      # term-mode proofs; under Lean v4.34.1 `lia` is grind-backed, so
+      # its failure surfaces as `grind` failed), but the host applies
+      # the cslib/complexitylib patches ONLY in its `post_update`
+      # hook, and this workflow never runs `lake update` — dependency
+      # materialization via `lake exe cache get` / `lake build` does
+      # not fire `post_update`. Run 2's logs prove it: the 11
+      # pre-resolution packages (patched by the lakefile's run_cmd
+      # bootstrap during elaboration) show "repository has local
+      # changes" warnings; cslib and complexitylib do not, and cslib
+      # compiled pristine. The host's own builds run `lake update`
+      # (the hook's error text says so), which is why the verified
+      # stack works there and not here. This step applies the host's
+      # own patch files itself, with the same checks the host's
+      # planDependencyPatch performs (pinned HEAD, forward/reverse
+      # apply --check), for the two post_update packages in this
+      # build's import closure. No pin changes; the patch bytes are
+      # the host's, from the pinned host commit's patches/ directory.
+      - name: Apply host compatibility patches for cslib and complexitylib
+        working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
+        run: |
+          set -o pipefail
+          apply_host_patch () {
+            label="$1"; expected_rev="$2"
+            dir=".lake/packages/$label"
+            patch_file="$PWD/patches/$label-lean4341.patch"
+            head_rev="$(git -C "$dir" rev-parse HEAD)"
+            echo "$label checkout: $head_rev"
+            if [ "$head_rev" != "$expected_rev" ]; then
+              echo "ERROR: $label checkout is not the pinned rev $expected_rev — refusing to patch an unpinned workspace."
+              exit 1
+            fi
+            if git -C "$dir" apply --check --reverse "$patch_file" 2>/dev/null; then
+              echo "$label: host compatibility patch already applied"
+            elif git -C "$dir" apply --check "$patch_file"; then
+              git -C "$dir" apply "$patch_file"
+              git -C "$dir" apply --check --reverse "$patch_file"
+              echo "$label: applied host compatibility patch $label-lean4341.patch"
+            else
+              echo "ERROR: $label: host compatibility patch neither applies nor is already applied — workspace is not the pinned one."
+              exit 1
+            fi
+          }
+          apply_host_patch cslib 254e30e6d4299c51323aaeaf5f51a4763b375d4a
+          apply_host_patch complexitylib 242879e6913ca3b29005f7c48536896983d2ad2f
+
       - name: Build the dependency modules the track files import (bank progress even on timeout)
         id: build
         timeout-minutes: 270
