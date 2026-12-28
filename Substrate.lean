@@ -81,8 +81,9 @@ theorem satisfiable2_iff_csp (P : RBParams2) (I : RBInstance2 P) :
     intro c hc
     obtain ⟨i, rfl⟩ := List.mem_ofFn.mp hc
     have hi := hσ i
-    simpa only [toCSPConstraint, Cslib.Logic.PL.Constraint.eval, binarySem,
-      List.map_cons, List.map_nil, Satisfies2, decide_eq_true_eq] using hi
+    show (decide ((σ (I.constraints i).var₁, σ (I.constraints i).var₂)
+        ∈ (I.constraints i).permitted)) = true
+    exact decide_eq_true_eq.mpr hi
 
 /-- The number of solutions of a Model RB instance (k = 2), defined
 through the substrate's model count of `toCSP`.
