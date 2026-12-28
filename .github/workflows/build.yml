@@ -37,6 +37,14 @@ jobs:
       run:
         shell: bash
 
+    # CACHE-KEY RULE (run 1 failure, 52290392150): never put a hashFiles glob
+    # over the host lean tree ('lean-work/openai-math/lean/**/*.lean') in a
+    # cache key. At save time that tree contains .lake/packages/** — tens of
+    # thousands of .lean files — and hashFiles exceeded its 120 s template
+    # limit, failing the job before any track file compiled. The host commit
+    # is pinned (OAI_COMMIT), so manifest + toolchain + the track files are a
+    # complete fingerprint; github.run_id keeps save keys unique.
+
     steps:
       - name: Check out this repository (carries the three track files + this workflow)
         uses: actions/checkout@v4
@@ -56,7 +64,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/lean-work/openai-math/lean/.lake/build
-          key: xz-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json', 'lean-work/openai-math/lean/lean-toolchain') }}-${{ hashFiles('lean-work/openai-math/lean/**/**/*.lean', 'xz/**/*.lean') }}
+          key: xz-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json', 'lean-work/openai-math/lean/lean-toolchain') }}-${{ hashFiles('xz/**/*.lean') }}
           restore-keys: |
             xz-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lean-toolchain') }}-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json') }}-
 
@@ -76,6 +84,32 @@ jobs:
           set -o pipefail
           lake exe cache get 2>&1 | tee "$GITHUB_WORKSPACE/cache-get.log"
 
+      # Run 1 (52290392150) guard: the dependency build compiled
+      # Mathlib/Analysis/Real/Pi/Bounds.lean from source and failed with
+      # "Unknown constant NormedField.toRatFunc" — an error that cannot
+      # occur at the pinned rev d13f23b (the identifier exists nowhere in
+      # that tree; line 72 there is `exact mod_cast h`). The workspace Lake
+      # materialized in that run was therefore not the pinned one, and
+      # nothing in the run noticed. Fail fast here if the materialized
+      # Mathlib checkout is not exactly the pinned rev, and report whether
+      # the prebuilt cache actually delivered the analysis oleans, instead
+      # of drifting into a from-source Mathlib build on a bad workspace.
+      - name: Verify pinned Mathlib checkout and cache delivery
+        working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
+        run: |
+          set -o pipefail
+          MATHLIB_REV="$(git -C .lake/packages/mathlib rev-parse HEAD)"
+          echo "materialized mathlib checkout: $MATHLIB_REV"
+          if [ "$MATHLIB_REV" != "d13f23b723b8a846827a245b89c10fc7d3f11612" ]; then
+            echo "ERROR: mathlib checkout is not the pinned rev d13f23b723b8a846827a245b89c10fc7d3f11612 — refusing to build on an unpinned workspace."
+            exit 1
+          fi
+          if [ -f .lake/packages/mathlib/.lake/build/lib/lean/Mathlib/Analysis/Real/Pi/Bounds.olean ]; then
+            echo "prebuilt cache delivered (Bounds.olean present)"
+          else
+            echo "WARNING: Bounds.olean missing after cache get — the dependency build will compile Mathlib modules from source; treat any 'unknown constant' error in Mathlib sources as a workspace/cache failure, not a source error."
+          fi
+
       - name: Build the dependency modules the track files import (bank progress even on timeout)
         id: build
         timeout-minutes: 270
@@ -91,7 +125,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ github.workspace }}/lean-work/openai-math/lean/.lake/build
-          key: xz-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json', 'lean-work/openai-math/lean/lean-toolchain') }}-${{ github.run_id }}-${{ hashFiles('lean-work/openai-math/lean/**/*.lean', 'xz/**/*.lean') }}
+          key: xz-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json', 'lean-work/openai-math/lean/lean-toolchain') }}-${{ github.run_id }}-${{ hashFiles('xz/**/*.lean') }}
 
       - name: Compile the three track files and print axioms
         id: compile
