@@ -1,0 +1,157 @@
+name: Build Xu-Zhou Refutation Track Files (pinned)
+
+# Modeled step-for-step on paper #2's build-paper2.yml (itself modeled on
+# the fork's verify-trackb.yml, run 51878611935, SUCCESS): the track files
+# are compiled inside a checkout of the host project openai/math at the
+# pinned commit, whose lakefile + lake-manifest + lean-toolchain define
+# the exact stack (Mathlib d13f23b…, CSLib 254e30e…, Complexitylib
+# 242879e…). The compile step is extended from paper #2's two circuit
+# files to this track's three files, in dependency order
+# (XuZhouDefs → Substrate, Target), plus PrintAxioms.lean, whose
+# `#print axioms` output is the track's axiom report.
+#
+# Gate policy at this stage: the run FAILS on any compile error, and
+# REPORTS (does not fail on) `sorry` warnings. Exactly ONE sorry is
+# sanctioned — `statementS_stepCount_proof` in Target.lean — until
+# Workstreams B/C supply its proof; the sorry inventory step prints the
+# count so any additional sorry is visible in the run log. The release
+# gate (exact axiom lists + leanchecker --fresh on the finished files,
+# zero sorries) replaces this policy when the proof lands.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OAI_COMMIT: "3344da59991ed94f9ba711217b29c1d760badfa6"
+  LEAN_WORK: ${{ github.workspace }}/lean-work
+
+jobs:
+  build:
+    name: Compile XuZhouDefs, Substrate, Target against the pinned stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Check out this repository (carries the three track files + this workflow)
+        uses: actions/checkout@v4
+        with:
+          path: xz
+
+      - name: Clone openai/math (sparse lean/) at the pinned commit
+        run: |
+          mkdir -p "$LEAN_WORK"
+          cd "$LEAN_WORK"
+          git clone --filter=blob:none --no-checkout https://github.com/openai/math.git openai-math
+          git -C openai-math sparse-checkout set lean
+          git -C openai-math checkout --detach 3344da59991ed94f9ba711217b29c1d760badfa6
+
+      - name: Restore OAI build cache (.lake/build only)
+        id: cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/lean-work/openai-math/lean/.lake/build
+          key: xz-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json', 'lean-work/openai-math/lean/lean-toolchain') }}-${{ hashFiles('lean-work/openai-math/lean/**/**/*.lean', 'xz/**/*.lean') }}
+          restore-keys: |
+            xz-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lean-toolchain') }}-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json') }}-
+
+      - name: Install elan and the pinned Lean toolchain
+        working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
+        run: |
+          curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --no-modify-path --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          elan toolchain install "$(cat lean-toolchain)"
+          lean --version
+          lake --version
+
+      - name: Download Mathlib prebuilt cache
+        working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
+        run: |
+          set -o pipefail
+          lake exe cache get 2>&1 | tee "$GITHUB_WORKSPACE/cache-get.log"
+
+      - name: Build the dependency modules the track files import (bank progress even on timeout)
+        id: build
+        timeout-minutes: 270
+        continue-on-error: true
+        working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
+        run: |
+          set -o pipefail
+          lake build Complexity.Logics.Propositional.CSP Cslib.Computability.Machines.Turing.MultiTape.Deterministic 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          echo "lake build exit: ${PIPESTATUS[0]}" | tee "$GITHUB_WORKSPACE/build-exit.txt"
+
+      - name: Save OAI build cache (always, unique key per run)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/lean-work/openai-math/lean/.lake/build
+          key: xz-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json', 'lean-work/openai-math/lean/lean-toolchain') }}-${{ github.run_id }}-${{ hashFiles('lean-work/openai-math/lean/**/*.lean', 'xz/**/*.lean') }}
+
+      - name: Compile the three track files and print axioms
+        id: compile
+        if: steps.build.outcome == 'success'
+        working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
+        run: |
+          set -o pipefail
+          {
+            for f in XuZhouDefs Substrate Target PrintAxioms; do
+              echo "== compiling $f.lean =="
+              cp "$GITHUB_WORKSPACE/xz/$f.lean" "./$f.lean"
+              lake env lean -o ".lake/build/lib/lean/$f.olean" "$f.lean"
+            done
+            echo "== leanchecker --fresh =="
+            time lake env leanchecker -v --fresh XuZhouDefs Substrate Target PrintAxioms
+          } 2>&1 | tee "$GITHUB_WORKSPACE/xz-build.log"
+
+      - name: Fallback — retry compile with explicit LEAN_PATH (only if the compile step failed)
+        id: compile-fallback
+        if: steps.compile.outcome == 'failure'
+        working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
+        run: |
+          set -o pipefail
+          {
+            echo "== fallback: explicit LEAN_PATH including .lake/build/lib/lean =="
+            export LEAN_PATH="$PWD/.lake/build/lib/lean:$LEAN_PATH"
+            for f in XuZhouDefs Substrate Target PrintAxioms; do
+              echo "== compiling $f.lean =="
+              lake env lean -o ".lake/build/lib/lean/$f.olean" "$f.lean"
+            done
+            time lake env leanchecker -v --fresh XuZhouDefs Substrate Target PrintAxioms
+          } 2>&1 | tee "$GITHUB_WORKSPACE/xz-build-fallback.log"
+
+      - name: Sorry inventory (exactly ONE sanctioned sorry expected — statementS_stepCount_proof)
+        if: always()
+        run: |
+          echo "== sorry warnings across both compile logs (expected: exactly 1, for statementS_stepCount_proof) ==" | tee "$GITHUB_WORKSPACE/sorry-inventory.txt"
+          grep -h "declaration uses 'sorry'" "$GITHUB_WORKSPACE"/xz-build*.log >> "$GITHUB_WORKSPACE/sorry-inventory.txt" || true
+          echo "== count ==" | tee -a "$GITHUB_WORKSPACE/sorry-inventory.txt"
+          grep -h -c "declaration uses 'sorry'" "$GITHUB_WORKSPACE"/xz-build*.log | paste -sd+ | bc | tee -a "$GITHUB_WORKSPACE/sorry-inventory.txt" || true
+          cat "$GITHUB_WORKSPACE/sorry-inventory.txt"
+
+      - name: Upload build logs, sorry inventory, and axiom output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xz-build-run${{ github.run_id }}
+          path: |
+            build.log
+            build-exit.txt
+            cache-get.log
+            xz-build.log
+            xz-build-fallback.log
+            sorry-inventory.txt
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Gate — fail the run if compilation did not complete
+        if: steps.build.outcome != 'success' || (steps.compile.outcome != 'success' && steps.compile-fallback.outcome != 'success')
+        run: |
+          echo "Xu-Zhou track compilation did not complete (build: ${{ steps.build.outcome }}, compile: ${{ steps.compile.outcome }}, fallback: ${{ steps.compile-fallback.outcome }})."
+          echo "Progress was banked to the cache; re-run this workflow to resume."
+          exit 1
