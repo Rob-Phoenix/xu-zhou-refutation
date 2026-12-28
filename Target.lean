@@ -300,7 +300,7 @@ def dataSize (x : RBData2) : ℕ :=
 /-- The time bound of the TM candidate: `⌈d^{c n} · q(size)⌉`, as an
 input-indexed bound (a function of the instance datum), as
 `DecidableInTimeAndSpace` requires. -/
-def tmTimeBound (c : ℝ) (q : ℕ → ℕ) (x : RBData2) : ℕ :=
+noncomputable def tmTimeBound (c : ℝ) (q : ℕ → ℕ) (x : RBData2) : ℕ :=
   ⌈(x.d : ℝ) ^ (c * (x.n : ℝ)) * q (dataSize x)⌉₊
 
 /-- The space bound of the TM candidate: the time bound plus the
@@ -309,7 +309,7 @@ restriction beyond the time bound — because Theorem 3.2 as published has
 no space condition (SCOPING-MEMO §4, decision 1).  The narrowed claim of
 Xu & Zhou's reply, with its polynomial-space condition, is the different
 statement S′ and is not formalized here. -/
-def tmSpaceBound (c : ℝ) (q : ℕ → ℕ) (x : RBData2) : ℕ :=
+noncomputable def tmSpaceBound (c : ℝ) (q : ℕ → ℕ) (x : RBData2) : ℕ :=
   tmTimeBound c q x + dataSize x
 
 /-- **Statement S — candidate formalization (ii), Turing-machine level**,
