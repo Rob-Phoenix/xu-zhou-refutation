@@ -30,7 +30,7 @@ env:
 
 jobs:
   build:
-    name: Compile XuZhouDefs, Substrate, Target against the pinned stack
+    name: Compile XuZhouDefs, Substrate, Williams, Target against the pinned stack
     runs-on: ubuntu-latest
     timeout-minutes: 355
     defaults:
@@ -178,7 +178,7 @@ jobs:
           path: ${{ github.workspace }}/lean-work/openai-math/lean/.lake/build
           key: xz-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json', 'lean-work/openai-math/lean/lean-toolchain') }}-${{ github.run_id }}-${{ hashFiles('xz/**/*.lean') }}
 
-      - name: Compile the three track files and print axioms
+      - name: Compile the track files and print axioms
         id: compile
         if: steps.build.outcome == 'success'
         working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
@@ -186,13 +186,13 @@ jobs:
           set -o pipefail
           mkdir -p .lake/build/lib/lean
           {
-            for f in XuZhouDefs Substrate Target PrintAxioms; do
+            for f in XuZhouDefs Substrate Williams Target PrintAxioms; do
               echo "== compiling $f.lean =="
               cp "$GITHUB_WORKSPACE/xz/$f.lean" "./$f.lean"
               lake env lean -o ".lake/build/lib/lean/$f.olean" "$f.lean"
             done
             echo "== leanchecker --fresh =="
-            for m in XuZhouDefs Substrate Target PrintAxioms; do
+            for m in XuZhouDefs Substrate Williams Target PrintAxioms; do
               echo "== leanchecker --fresh: $m =="
               time lake env leanchecker -v --fresh "$m" || exit 1
             done
@@ -207,11 +207,11 @@ jobs:
           {
             echo "== fallback: explicit LEAN_PATH including .lake/build/lib/lean =="
             export LEAN_PATH="$PWD/.lake/build/lib/lean:$LEAN_PATH"
-            for f in XuZhouDefs Substrate Target PrintAxioms; do
+            for f in XuZhouDefs Substrate Williams Target PrintAxioms; do
               echo "== compiling $f.lean =="
               lake env lean -o ".lake/build/lib/lean/$f.olean" "$f.lean"
             done
-            for m in XuZhouDefs Substrate Target PrintAxioms; do
+            for m in XuZhouDefs Substrate Williams Target PrintAxioms; do
               echo "== leanchecker --fresh: $m =="
               time lake env leanchecker -v --fresh "$m" || exit 1
             done
