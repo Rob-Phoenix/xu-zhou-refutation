@@ -37,4 +37,4 @@ require mathlib from git
 
 @[default_target]
 lean_lib XuZhouRefutation where
-  roots := #[`XuZhouDefs, `Substrate, `Target]
+  roots := #[`XuZhouDefs, `Substrate, `Williams, `Target]
